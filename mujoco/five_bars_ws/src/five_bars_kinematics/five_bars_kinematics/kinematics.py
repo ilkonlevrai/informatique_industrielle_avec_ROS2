@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Optional, Tuple
+import math
 
 
 @dataclass(frozen=True)
@@ -37,31 +38,63 @@ class Geometry:
     pen_dx: float
     pen_dy: float
 
+def _intersection_cercles(c1, r1, c2, r2, cote):
+    """Intersection de deux cercles (centre, rayon). None s'il n'y en a pas.
+
+    cote = +1 : solution à gauche de la droite c1 -> c2, cote = -1 : à droite.
+    """
+    dx = c2[0] - c1[0]
+    dy = c2[1] - c1[1]
+    d = math.hypot(dx, dy)                       # distance entre les centres
+    if d == 0 or d > r1 + r2 or d < abs(r1 - r2):
+        return None                              # pas d'intersection
+    a = (r1**2 - r2**2 + d**2) / (2 * d)         # distance de c1 au milieu de la corde
+    h = math.sqrt(max(r1**2 - a**2, 0.0))        # demi-longueur de la corde
+    ux = dx / d
+    uy = dy / d                      # direction c1 -> c2
+    return (c1[0] + a * ux - cote * h * uy,
+            c1[1] + a * uy + cote * h * ux)
 
 def forward_kinematics(q1: float, q4: float, geometry: Geometry) -> Optional[Tuple[float, float]]:
-    """Modèle géométrique direct.
+    #Modèle géométrique direct.
 
-    :param q1: angle absolu du bras gauche (rad)
-    :param q4: angle absolu du bras droit (rad)
-    :param geometry: paramètres géométriques
-    :return: (x, y) de la pointe du stylo dans R0 (m), ou None si la chaîne ne
-             peut pas se fermer pour ces angles (|A2A4| > l2 + l3 ou < |l2 - l3|).
-    """
-    # TODO : implémenter le modèle géométrique direct.
-    raise NotImplementedError("forward_kinematics n'est pas encore implémenté")
+    g = geometry
+    # A2 et A4 se calculent directement avec les angles moteurs
+    A2 = (g.l1 * math.cos(q1), g.l1 * math.sin(q1))
+    A4 = (g.l0 + g.l4 * math.cos(q4), g.l4 * math.sin(q4))
+    # A3 est à l'intersection des cercles (A2, l2) et (A4, l3), du côté "haut"
+    A3 = _intersection_cercles(A2, g.l2, A4, g.l3, +1)
+    if A3 is None:
+        return None
+    # u = direction unitaire A2 -> A3 (le stylo est lié à cette barre)
+    ux = (A3[0] - A2[0]) / g.l2
+    uy = (A3[1] - A2[1]) / g.l2
+    # stylo = A3 + pen_dx le long de u + pen_dy à gauche de u
+    x = A3[0] + g.pen_dx * ux - g.pen_dy * uy
+    y = A3[1] + g.pen_dx * uy + g.pen_dy * ux
+    return (x, y)
 
 
 def inverse_kinematics(x: float, y: float, geometry: Geometry) -> Optional[Tuple[float, float]]:
-    """Modèle géométrique inverse.
+    #Modèle géométrique inverse.
 
-    :param x: abscisse de la pointe du stylo dans R0 (m)
-    :param y: ordonnée de la pointe du stylo dans R0 (m)
-    :param geometry: paramètres géométriques
-    :return: (q1, q4) en rad, dans ]-pi, pi], ou None si le point n'est pas atteignable.
-
-    Indice : le stylo étant rigidement lié à link2, la chaîne A1 -> A2 -> P est un
-    bras plan à 2 segments de longueurs l1 et |A2P|. Une fois A2 trouvé, on en déduit
-    A3, puis A4 (et q4) par la chaîne droite A5 -> A4 -> A3.
-    """
-    # TODO : implémenter le modèle géométrique inverse.
-    raise NotImplementedError("inverse_kinematics n'est pas encore implémenté")
+    g = geometry
+    # Dans le repère de la barre l2 (origine A2, axe x vers A3), le stylo est en
+    # (l2 + pen_dx, pen_dy) : sa distance à A2 est r, et l'angle décalé est phi
+    r = math.hypot(g.l2 + g.pen_dx, g.pen_dy)
+    phi = math.atan2(g.pen_dy, g.l2 + g.pen_dx)
+    # A2 : sur le cercle (A1, l1) ET à distance r du stylo
+    A2 = _intersection_cercles((0.0, 0.0), g.l1, (x, y), r, +1)
+    if A2 is None:
+        return None
+    # Angle de la barre l2, puis position de A3
+    q2 = math.atan2(y - A2[1], x - A2[0]) - phi
+    A3 = (A2[0] + g.l2 * math.cos(q2), A2[1] + g.l2 * math.sin(q2))
+    # A4 : sur le cercle (A5, l4) ET à distance l3 de A3
+    A4 = _intersection_cercles((g.l0, 0.0), g.l4, A3, g.l3, -1)
+    if A4 is None:
+        return None
+    # Angles moteurs, dans ]-pi, pi]
+    q1 = math.atan2(A2[1], A2[0])
+    q4 = math.atan2(A4[1], A4[0] - g.l0)
+    return (q1, q4)

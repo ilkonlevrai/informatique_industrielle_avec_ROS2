@@ -18,8 +18,8 @@
 # -- Project information -----------------------------------------------------
 
 project = "Cours d'Informatique Industrielle avec ROS2"
-copyright = "2024, Manuel YGUEL"
-author = "Manuel YGUEL"
+copyright = "2026, GOURJON Stéphane, CHATIBI Hakim, CAKIR Ilkan"
+author = "GOURJON Stéphane, CHATIBI Hakim, CAKIR Ilkan"
 
 # The full version, including alpha/beta/rc tags
 release = "1.0.0"
